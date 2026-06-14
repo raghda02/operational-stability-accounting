@@ -1,0 +1,68 @@
+# Simulation Configuration File for Operational Stability Accounting Framework
+
+simulation:
+  replications: 1000
+  periods: 12
+  random_seed: 42
+
+network:
+  tiers: ['Supplier', 'Manufacturer', 'Retailer']
+  agents_per_tier: 3
+
+scenarios:
+  Stable:
+    omega_range: [0.90, 1.00]
+    mean_delay: 0.2
+    std_delay: 0.5
+    probability_delay: 0.05
+  Moderate:
+    omega_range: [0.65, 0.89]
+    mean_delay: 1.5
+    std_delay: 2.0
+    probability_delay: 0.20
+  Highly Unstable:
+    omega_range: [0.30, 0.64]
+    mean_delay: 4.0
+    std_delay: 4.0
+    probability_delay: 0.50
+
+parameters:
+  T_p_SM: 5
+  T_p_MR: 7
+  epsilon: 1.0
+  c1: 600
+  c2: 100
+  delta_max: 10
+  penalty: 5000
+  h: 5.0
+  phi: 100.0
+  psi: 0.10
+  eta: 0.05
+  WACC_base: 0.08
+  lambda_credit: 0.5
+  kappa: 1.5
+  data_min: 30
+  learning_rate: 0.01
+  tolerance: 1e-6
+  max_iterations: 10000
+
+financials:
+  initial_balance_sheet:
+    Supplier:
+      cash: 500000
+      accounts_receivable: 300000
+      inventory: 400000
+      accounts_payable: 200000
+      short_term_debt: 300000
+    Manufacturer:
+      cash: 1000000
+      accounts_receivable: 600000
+      inventory: 1200000
+      accounts_payable: 500000
+      short_term_debt: 700000
+    Retailer:
+      cash: 800000
+      accounts_receivable: 400000
+      inventory: 600000
+      accounts_payable: 400000
+      short_term_debt: 500000
