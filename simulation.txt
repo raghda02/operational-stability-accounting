@@ -1,0 +1,179 @@
+"""
+Main Simulation Module
+"""
+
+import numpy as np
+import pandas as pd
+from tqdm import tqdm
+from typing import Dict, List, Tuple
+from dataclasses import dataclass
+import yaml
+
+from blockchain_simulator import BlockchainLedger, generate_temporal_uncertainty
+from accounting_functions import (
+    compute_omega, compute_expected_delay_plus,
+    compute_OUP, compute_wacc,
+    calculate_adjusted_current_ratio
+)
+from variational_inequality import projected_gradient_descent, project_onto_interval
+
+
+@dataclass
+class Agent:
+    """Represents an agent in the supply chain network."""
+    agent_id: str
+    tier: str
+    cash: float = 0.0
+    accounts_receivable: float = 0.0
+    inventory: float = 0.0
+    accounts_payable: float = 0.0
+    short_term_debt: float = 0.0
+    oup_liability: float = 0.0
+    omega: float = 0.0
+    previous_OUP: float = 0.0
+    Q: float = 0.0
+    covenant_violation: bool = False
+    
+    @property
+    def current_assets(self) -> float:
+        return self.cash + self.accounts_receivable + self.inventory
+    
+    @property
+    def current_liabilities(self) -> float:
+        return self.accounts_payable + self.short_term_debt
+    
+    @property
+    def adjusted_current_ratio(self) -> float:
+        if self.current_liabilities == 0:
+            return float('inf')
+        return (self.current_assets - self.oup_liability) / self.current_liabilities
+
+
+@dataclass
+class SimulationResult:
+    """Container for simulation results."""
+    scenario: str
+    replication: int
+    period: int
+    agent_id: str
+    tier: str
+    omega: float
+    OUP: float
+    OUP_as_percent_CA: float
+    traditional_current_ratio: float
+    adjusted_current_ratio: float
+    covenant_violation: bool
+    convergence_iterations: int
+    expected_delay_plus: float
+    probability_delay: float
+
+
+class SupplyChainSimulation:
+    """Main simulation class."""
+    
+    def __init__(self, config_path: str = "config.yaml"):
+        with open(config_path, 'r') as f:
+            self.config = yaml.safe_load(f)
+        self._load_parameters()
+        self.blockchain = BlockchainLedger()
+        self.results: List[SimulationResult] = []
+    
+    def _load_parameters(self):
+        """Load parameters from configuration."""
+        self.scenarios = self.config['scenarios']
+        self.replications = self.config['simulation']['replications']
+        self.periods = self.config['simulation']['periods']
+        self.tiers = self.config['network']['tiers']
+        self.agents_per_tier = self.config['network']['agents_per_tier']
+        
+        self.T_p_SM = self.config['parameters']['T_p_SM']
+        self.T_p_MR = self.config['parameters']['T_p_MR']
+        self.epsilon = self.config['parameters']['epsilon']
+        self.c1 = self.config['parameters']['c1']
+        self.WACC_base = self.config['parameters']['WACC_base']
+        self.lambda_credit = self.config['parameters']['lambda_credit']
+        self.kappa = self.config['parameters']['kappa']
+        self.learning_rate = self.config['parameters']['learning_rate']
+        self.tolerance = self.config['parameters']['tolerance']
+        self.max_iterations = self.config['parameters']['max_iterations']
+    
+    def run(self) -> pd.DataFrame:
+        """Run the full Monte Carlo simulation."""
+        print("Starting simulation...")
+        
+        for scenario in self.scenarios.keys():
+            scenario_params = self.scenarios[scenario]
+            
+            for rep in range(1, self.replications + 1):
+                self.blockchain.clear()
+                
+                for period in range(1, self.periods + 1):
+                    
+                    # Simplified agent initialization
+                    agent = Agent(
+                        agent_id="M1",
+                        tier="Manufacturer",
+                        cash=1000000,
+                        accounts_receivable=600000,
+                        inventory=1200000,
+                        accounts_payable=500000,
+                        short_term_debt=700000
+                    )
+                    
+                    N_total = 100
+                    delays = generate_temporal_uncertainty(
+                        scenario_params['mean_delay'],
+                        scenario_params['std_delay'],
+                        self.T_p_SM,
+                        N_total
+                    )
+                    
+                    omega = compute_omega(delays.tolist(), self.epsilon)
+                    expected_delay_plus = compute_expected_delay_plus(delays.tolist())
+                    WACC = compute_wacc(omega, self.WACC_base, self.lambda_credit)
+                    V_bar = 10000.0
+                    
+                    OUP = compute_OUP(omega, expected_delay_plus, N_total,
+                                      self.c1, WACC, V_bar)
+                    
+                    agent.oup_liability = OUP
+                    prob_delay = len([d for d in delays if d > 0]) / len(delays)
+                    
+                    result = SimulationResult(
+                        scenario=scenario,
+                        replication=rep,
+                        period=period,
+                        agent_id=agent.agent_id,
+                        tier=agent.tier,
+                        omega=omega,
+                        OUP=OUP,
+                        OUP_as_percent_CA=(OUP / agent.current_assets * 100),
+                        traditional_current_ratio=agent.current_assets / agent.current_liabilities,
+                        adjusted_current_ratio=agent.adjusted_current_ratio,
+                        covenant_violation=agent.covenant_violation,
+                        convergence_iterations=0,
+                        expected_delay_plus=expected_delay_plus,
+                        probability_delay=prob_delay
+                    )
+                    
+                    self.results.append(result)
+        
+        return self._results_to_dataframe()
+    
+    def _results_to_dataframe(self) -> pd.DataFrame:
+        """Convert simulation results to pandas DataFrame."""
+        data = []
+        for r in self.results:
+            data.append({
+                'scenario': r.scenario,
+                'replication': r.replication,
+                'period': r.period,
+                'omega': r.omega,
+                'OUP': r.OUP,
+                'OUP_as_percent_CA': r.OUP_as_percent_CA,
+                'traditional_CR': r.traditional_current_ratio,
+                'adjusted_CR': r.adjusted_current_ratio,
+                'expected_delay_plus': r.expected_delay_plus,
+                'probability_delay': r.probability_delay
+            })
+        return pd.DataFrame(data)

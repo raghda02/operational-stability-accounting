@@ -1,0 +1,66 @@
+"""
+Variational Inequality Solver Module
+"""
+
+import numpy as np
+from typing import Callable, Optional
+from dataclasses import dataclass
+
+
+@dataclass
+class VIConvergenceResult:
+    """Results of variational inequality convergence."""
+    solution: np.ndarray
+    iterations: int
+    converged: bool
+    final_gradient_norm: float
+
+
+def projected_gradient_descent(
+    x0: np.ndarray,
+    gradient_func: Callable[[np.ndarray], np.ndarray],
+    projection_func: Callable[[np.ndarray], np.ndarray],
+    learning_rate: float = 0.01,
+    tolerance: float = 1e-6,
+    max_iterations: int = 10000,
+    callback: Optional[Callable[[int, np.ndarray, float], None]] = None
+) -> VIConvergenceResult:
+    """Solve variational inequality using projected gradient descent."""
+    x = x0.copy()
+    
+    for i in range(max_iterations):
+        grad = gradient_func(x)
+        x_new = projection_func(x - learning_rate * grad)
+        
+        diff_norm = np.linalg.norm(x_new - x)
+        x_norm = np.linalg.norm(x)
+        
+        if x_norm > 0:
+            relative_change = diff_norm / x_norm
+        else:
+            relative_change = diff_norm
+        
+        if callback is not None:
+            callback(i, x_new, relative_change)
+        
+        if relative_change < tolerance:
+            return VIConvergenceResult(
+                solution=x_new,
+                iterations=i + 1,
+                converged=True,
+                final_gradient_norm=np.linalg.norm(grad)
+            )
+        
+        x = x_new
+    
+    return VIConvergenceResult(
+        solution=x,
+        iterations=max_iterations,
+        converged=False,
+        final_gradient_norm=np.linalg.norm(gradient_func(x))
+    )
+
+
+def project_onto_interval(x: np.ndarray, lower_bound: float, upper_bound: float) -> np.ndarray:
+    """Project a vector onto a box constraint interval."""
+    return np.clip(x, lower_bound, upper_bound)

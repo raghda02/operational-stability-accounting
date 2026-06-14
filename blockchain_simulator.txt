@@ -1,0 +1,107 @@
+"""
+Blockchain Simulator Module
+
+This module simulates blockchain ledger functionality for
+recording shipment data with immutable timestamps.
+"""
+
+import numpy as np
+from scipy.stats import truncnorm
+from typing import List, Optional
+from dataclasses import dataclass, field
+from datetime import datetime
+
+
+@dataclass
+class ShipmentRecord:
+    """Record of a single shipment on the blockchain."""
+    shipment_id: str
+    agent_id: str
+    tier: str
+    period: int
+    T_p: float
+    T_a: float
+    delta: float
+    timestamp: datetime = field(default_factory=datetime.now)
+    is_breach: bool = False
+
+
+class BlockchainLedger:
+    """
+    Simulated blockchain ledger for supply chain transactions.
+    """
+    
+    def __init__(self):
+        self._records: List[ShipmentRecord] = []
+        self._shipment_counter = 0
+    
+    def record_shipment(self, agent_id: str, tier: str, period: int,
+                        T_p: float, T_a: float, delta: float) -> str:
+        """
+        Record a shipment on the blockchain.
+        """
+        self._shipment_counter += 1
+        shipment_id = f"SHIP_{self._shipment_counter:08d}"
+        
+        record = ShipmentRecord(
+            shipment_id=shipment_id,
+            agent_id=agent_id,
+            tier=tier,
+            period=period,
+            T_p=T_p,
+            T_a=T_a,
+            delta=delta,
+            is_breach=(delta > 10)
+        )
+        
+        self._records.append(record)
+        return shipment_id
+    
+    def get_shipments_for_agent(self, agent_id: str, period: Optional[int] = None,
+                                window: Optional[int] = None) -> List[ShipmentRecord]:
+        """Retrieve shipments for a specific agent."""
+        records = [r for r in self._records if r.agent_id == agent_id]
+        
+        if period is not None:
+            records = [r for r in records if r.period == period]
+        
+        if window is not None:
+            unique_periods = sorted(set(r.period for r in records), reverse=True)
+            recent_periods = set(unique_periods[:window])
+            records = [r for r in records if r.period in recent_periods]
+        
+        return records
+    
+    def get_delays_for_agent(self, agent_id: str, period: Optional[int] = None,
+                             window: Optional[int] = None) -> List[float]:
+        """Retrieve delay values (δ) for a specific agent."""
+        records = self.get_shipments_for_agent(agent_id, period, window)
+        return [r.delta for r in records]
+    
+    def clear(self):
+        """Clear all records."""
+        self._records.clear()
+        self._shipment_counter = 0
+
+
+def draw_truncated_normal(mean: float, std: float, lower: float, upper: float,
+                          size: int = 1) -> np.ndarray:
+    """Draw random samples from a truncated normal distribution."""
+    a = (lower - mean) / std
+    b = (upper - mean) / std
+    return truncnorm.rvs(a, b, loc=mean, scale=std, size=size)
+
+
+def generate_temporal_uncertainty(mean_delay: float, std_delay: float,
+                                  T_p: float, n_shipments: int) -> np.ndarray:
+    """Generate δ values from truncated normal distribution."""
+    lower_bound = -T_p / 2
+    upper_bound = 2 * T_p
+    
+    return draw_truncated_normal(
+        mean=mean_delay,
+        std=std_delay,
+        lower=lower_bound,
+        upper=upper_bound,
+        size=n_shipments
+    )
